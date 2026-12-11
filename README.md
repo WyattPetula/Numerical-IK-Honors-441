@@ -47,13 +47,15 @@ Once I implement all methods, I will make the application (which I use to captur
 
 I used the Unity Game Engine for this project. I chose Unity because I use it for game development, and it supports MathNet.Numerics, an easy-to-use linear algebra library.
 
-## Overview of the in-editor interface
+## Overview of the In-Editor Interface
 
 https://youtu.be/KNB8qrULzmo
 
-## The automated benchmarker in action
+## The Automated Benchmarker
 
 https://youtu.be/pmGfgKAkJtY
+
+Note: the videos below include tests with joint constraints, which I do not include in my report.
 
 ## Cyclic Coordinate Descent
 https://github.com/user-attachments/assets/89317682-64c4-4b02-8c31-c0a2f38c6eb5
