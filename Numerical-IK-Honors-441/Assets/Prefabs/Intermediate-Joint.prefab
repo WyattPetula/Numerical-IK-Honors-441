@@ -239,6 +239,6 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::RevoluteJoint
   localZAxis: {x: 0, y: 0, z: 1}
-  minAngle: -90
-  maxAngle: 90
-  currentAngle: 45
+  minAngle: -1080
+  maxAngle: 1080
+  currentAngle: 0

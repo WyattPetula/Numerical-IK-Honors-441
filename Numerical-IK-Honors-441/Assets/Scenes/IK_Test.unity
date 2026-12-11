@@ -182,7 +182,7 @@ Camera:
   far clip plane: 1000
   field of view: 60
   orthographic: 1
-  orthographic size: 5
+  orthographic size: 15
   m_Depth: -1
   m_CullingMask:
     serializedVersion: 2
@@ -270,6 +270,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: '::'
   target_obj: {fileID: 1047159474}
+  arm_assembler_script: {fileID: 1386854968}
+  framing_padding: 1.1
   zoom_action: {fileID: 6240969308177333660, guid: 052faaac586de48259a63d0c4782560b, type: 3}
   zoom_speed: 0.2
   smooth_time: 0.1
@@ -558,9 +560,9 @@ Transform:
   m_GameObject: {fileID: 1047159474}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 12, y: 0, z: 0}
-  m_LocalScale: {x: 1.25, y: 1.25, z: 1.25}
-  m_ConstrainProportionsScale: 0
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1.5, y: 1.5, z: 1.5}
+  m_ConstrainProportionsScale: 1
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
@@ -576,8 +578,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c42a3fe25c272e84482478dccb8073c9, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Draggable
-  drag_plane_enum: 0
-  mainCamera: {fileID: 0}
 --- !u!1 &1386854966
 GameObject:
   m_ObjectHideFlags: 0
@@ -622,8 +622,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 05b4335680b36ce48ba6cb731fc0f3a8, type: 3}
   m_Name: 
   m_EditorClassIdentifier: '::'
-  target_obj: {fileID: 1047159474}
-  joint_count: 10
+  joint_count: 16
   limb_length: 3
   intermediate_joint_prefab: {fileID: 4166636580703132994, guid: 164ae829abad00e43b4227eb086531b8, type: 3}
   end_joint_prefab: {fileID: 2593366208972250187, guid: 14a9986522572e94d8691d95f9f2f51e, type: 3}
@@ -640,6 +639,7 @@ GameObject:
   m_Component:
   - component: {fileID: 1798788429}
   - component: {fileID: 1798788431}
+  - component: {fileID: 1798788432}
   m_Layer: 0
   m_Name: IK-Solvers
   m_TagString: Untagged
@@ -674,19 +674,53 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: e5766eb46b60e4149a614c478b326bec, type: 3}
   m_Name: 
   m_EditorClassIdentifier: '::'
-  numerical_method: 4
-  ee_objs:
-  - {fileID: 0}
-  target_objs:
-  - {fileID: 0}
+  numerical_method: 0
+  ee_obj: {fileID: 0}
+  target_obj: {fileID: 1047159474}
   joint_objs:
   - {fileID: 0}
   - {fileID: 0}
   - {fileID: 0}
   joint_rjs: []
   arm_assembler_script: {fileID: 1386854968}
-  alpha_ps: 0.1
-  lambda: 10
+  alpha_ps: 100
+  lambda: 0.75
+  debug_mode: 1
+  debug_inverse: 0
+--- !u!114 &1798788432
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1798788428}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6867f8ef648948789317edabaec795a1, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Benchmarking
+  convergence_tolerance: 0.01
+  maximum_updates: 4000
+  warmup_updates: 5
+  target_obj: {fileID: 1047159474}
+  use_target_pos_tool: 1
+  target_pos_mult: 0.9
+  target_direction_degrees: 0.1
+  arm_assembler_script: {fileID: 1386854968}
+  use_automated_benchmarking: 1
+  automated_updates_per_frame: 100
+  completed_trials: 0
+  total_trials: 0
+  trial_number: 0
+  automated_methods:
+    cyclic_coordinate_descent: 1
+    inverse: 0
+    transpose: 0
+    pseudoinverse: 0
+    dampened_least_squares: 0
+  write_results_to_csv: 1
+  solver_time_ms: 0
+  updates: 0
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

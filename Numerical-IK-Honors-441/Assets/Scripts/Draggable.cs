@@ -5,18 +5,7 @@ using UnityEngine.InputSystem;
 [RequireComponent(typeof(Collider))]
 public class Draggable : MonoBehaviour
 {
-    public enum DragPlane
-    {
-        XY,
-        XZ,
-        YZ
-    }
-
-    [Header("Drag Settings")]
-    public DragPlane drag_plane_enum = DragPlane.XY;
-
-    [SerializeField] private Camera mainCamera;
-
+    private Camera mainCamera;
     private Plane drag_plane;
     private Vector3 offset;
     private bool isDragging = false;
@@ -33,19 +22,6 @@ public class Draggable : MonoBehaviour
 
         if (mouse == null || mainCamera == null)
             return;
-
-        // Switch between drag planes.
-        if (Keyboard.current != null)
-        {
-            if (Keyboard.current.digit1Key.wasPressedThisFrame)
-                drag_plane_enum = DragPlane.XY;
-
-            if (Keyboard.current.digit2Key.wasPressedThisFrame)
-                drag_plane_enum = DragPlane.XZ;
-
-            if (Keyboard.current.digit3Key.wasPressedThisFrame)
-                drag_plane_enum = DragPlane.YZ;
-        }
 
         // Read mouse position using the new Input System.
         Vector2 mousePosition = mouse.position.ReadValue();
@@ -78,10 +54,8 @@ public class Draggable : MonoBehaviour
 
     void StartDrag(Ray ray)
     {
-        Vector3 planeNormal = GetPlaneNormal();
-
         drag_plane = new Plane(
-            planeNormal,
+            Vector3.forward,
             transform.position
         );
 
@@ -99,24 +73,6 @@ public class Draggable : MonoBehaviour
             Vector3 targetPoint = ray.GetPoint(enter) + offset;
 
             transform.position = targetPoint;
-        }
-    }
-
-    Vector3 GetPlaneNormal()
-    {
-        switch (drag_plane_enum)
-        {
-            case DragPlane.XY:
-                return Vector3.forward;
-
-            case DragPlane.XZ:
-                return Vector3.up;
-
-            case DragPlane.YZ:
-                return Vector3.right;
-
-            default:
-                return Vector3.forward;
         }
     }
 }

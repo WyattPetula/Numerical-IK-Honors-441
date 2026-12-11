@@ -3,16 +3,29 @@ using UnityEngine.Events;
 
 public class ArmAssembler : MonoBehaviour
 {
-    public GameObject target_obj;
     [Min(1)] public int joint_count;
     [Min(0.01f)] public float limb_length = 3f;
     public GameObject intermediate_joint_prefab;
     public GameObject end_joint_prefab;
     public UnityEvent joints_ready;
+    public Transform ArmRoot { get; private set; }
 
     void Start()
     {
-        int count = Mathf.Max(1, joint_count);
+        BuildArm(joint_count);
+    }
+
+    public void BuildArm(int joint_count)
+    {
+        if (ArmRoot != null)
+        {
+            // Hide the previous chain immediately; Destroy completes at frame end.
+            ArmRoot.gameObject.SetActive(false);
+            Destroy(ArmRoot.gameObject);
+            ArmRoot = null;
+        }
+        this.joint_count = Mathf.Max(1, joint_count);
+        int count = Mathf.Max(1, this.joint_count);
         float length = Mathf.Max(0.01f, limb_length);
         Transform previous_joint = null;
 
@@ -25,7 +38,10 @@ public class ArmAssembler : MonoBehaviour
             // Keep the base at the assembler and space descendants in their parent's frame.
             // Never scale a joint: its sphere and all descendant joints keep their size.
             if (previous_joint == null)
+            {
                 joint.position = transform.position;
+                ArmRoot = joint;
+            }
             else
                 joint.localPosition = Vector3.right * length;
 
@@ -40,8 +56,6 @@ public class ArmAssembler : MonoBehaviour
 
             previous_joint = joint;
         }
-
-        target_obj.transform.position = new Vector3(joint_count * length * 0.5f, 0, 0);
 
         joints_ready.Invoke();
     }

@@ -18,33 +18,48 @@ public class NumericalMethods : MonoBehaviour
     }
 
     [SerializeField] private NumericalMethod numerical_method;
-    [SerializeField] private List<GameObject> ee_objs;
-    [SerializeField] private List<GameObject> target_objs;
+    [SerializeField] private GameObject ee_obj;
+    [SerializeField] private GameObject target_obj;
     [SerializeField] private List<GameObject> joint_objs;
     [SerializeField] private List<RevoluteJoint> joint_rjs;
     
-    // Matrix builder shortcuts.
-    private MatrixBuilder<float> M = Matrix<float>.Build;
-    private VectorBuilder<float> V = Vector<float>.Build;
+    private MatrixBuilder<float> M = Matrix<float>.Build; // Matrix builder shortcut.
+    private VectorBuilder<float> V = Vector<float>.Build; // Matrix builder shortcut.
+    private Matrix<float> JT; // Jacobian Transpose
     private Matrix<float> J; // Jacobian matrix
     private Matrix<float> JPS; // Jacobian Pseudoinverse
     private Matrix<float> I; // Identity
-    private Vector<float> t; // Target positions
-    private Vector<float> s; // End effector positions
     private Vector<float> e; // Error between targets and end effectors
     private Vector<float> da; // Delta joint angles
 
     public ArmAssembler arm_assembler_script;
     private bool begin_updates;
+    private Benchmarking benchmarking_script;
+
+    public NumericalMethod SelectedMethod => numerical_method;
+    public float AlphaPseudoinverse => alpha_ps;
+    public float DampingLambda => lambda;
+
+    public void SetSolverMethod(NumericalMethod selected_method)
+    {
+        numerical_method = selected_method;
+    }
+    public GameObject EndEffector => ee_obj;
+    public GameObject Target => target_obj;
 
     // Scalars
     private float alpha_tr;
     private float alpha_in;
-    [SerializeField] private float alpha_ps = 0.1f;
-    [SerializeField] private float lambda = 0.1f;
+    [SerializeField] private float alpha_ps; // Set by user
+    [SerializeField] private float lambda; // Set by user
+
+    public bool debug_mode = true;
+    public bool debug_inverse = false;
+
     void Awake()
     {
         begin_updates = false;
+        benchmarking_script = GetComponent<Benchmarking>();
         arm_assembler_script.joints_ready.AddListener(Setup);
     }
     void OnDestroy()
@@ -55,8 +70,7 @@ public class NumericalMethods : MonoBehaviour
     void Setup()
     {
         joint_objs = GameObject.FindGameObjectsWithTag("Joint").ToList();
-        ee_objs = GameObject.FindGameObjectsWithTag("End-Effector").ToList();
-        target_objs = GameObject.FindGameObjectsWithTag("Target").ToList();
+        ee_obj = GameObject.FindGameObjectWithTag("End-Effector");
 
         // Sort the joints from deepest (closest to end effector) to shallowest (closest to base).
         joint_objs = Ext.SortByDepth(joint_objs);
@@ -71,51 +85,99 @@ public class NumericalMethods : MonoBehaviour
             }
         }
 
-        J = M.Dense(3 * ee_objs.Count, joint_objs.Count);
+        J = M.Dense(3, joint_objs.Count);
+        JT = M.Dense(joint_objs.Count, 3);
         I = M.DenseIdentity(J.RowCount);
-        e = V.Dense(3 * ee_objs.Count);
-        s = V.Dense(3 * ee_objs.Count);
-        t = V.Dense(3 * ee_objs.Count);
+        e = V.Dense(3);
         da = V.Dense(joint_objs.Count);
 
-        Debug.Log($"J: {J.RowCount} x {J.ColumnCount}");
+        Debug.Log($"J is size ({J.RowCount} x {J.ColumnCount})");
         begin_updates = true;
     }
 
     void FixedUpdate()
     {
+        if (benchmarking_script != null && benchmarking_script.UsingAutomatedBenchmarking) 
+            return;
+
+        RunSolverUpdate();
+    }
+
+    public void RunSolverUpdate()
+    {
         if (begin_updates)
         {
-            UpdateVectors();
-            UpdateJacobian();
+            bool measure = benchmarking_script != null && benchmarking_script.isActiveAndEnabled;
+            
+            if (measure && !benchmarking_script.BeforeSolverUpdate()) 
+                return;
 
-            if(numerical_method == NumericalMethod.CyclicCoordinateDescent)
+            try
             {
-                PerformCCD();
+                SolveUpdate();
             }
-            else if(numerical_method == NumericalMethod.Inverse)
+            catch
             {
-                CalculateAlpha();
-                UpdateDeltaAnglesIN();
-                ApplyDeltaAngles();
+                if (measure) benchmarking_script.SolverFailed();
+                if (!measure || !benchmarking_script.UsingAutomatedBenchmarking) throw;
+                return;
             }
-            else if(numerical_method == NumericalMethod.Transpose)
-            {
-                CalculateAlpha();
-                UpdateDeltaAnglesTR();
-                ApplyDeltaAngles();
-            }
-            else if(numerical_method == NumericalMethod.Pseudoinverse)
-            {
-                CalculateConugateTranspose();
-                UpdateDeltaAnglesPS();
-                ApplyDeltaAngles();
-            }
-            else
-            {
-                UpdateDeltaAnglesDLS();
-                ApplyDeltaAngles();
-            }
+            if (measure) benchmarking_script.AfterSolverUpdate();
+        }
+    }
+
+    public void WarmUpForBenchmark(int iterations)
+    {
+        float[] angles = joint_rjs.Select(joint => joint.currentAngle).ToArray();
+        try
+        {
+            for (int i = 0; i < Mathf.Max(1, iterations); i++) SolveUpdate();
+        }
+        finally
+        {
+            for (int i = 0; i < angles.Length; i++) joint_rjs[i].SetAngle(angles[i]);
+        }
+    }
+
+    private void SolveUpdate()
+    {
+        if(numerical_method == NumericalMethod.CyclicCoordinateDescent)
+        {
+            PerformCCD();
+        }
+        else if(numerical_method == NumericalMethod.Inverse)
+        {
+            UpdateErrorVector();
+            UpdateJacobian();   
+            JT = J.Transpose();
+            CalculateAlpha();
+            UpdateDeltaAnglesIN();
+            ApplyDeltaAngles();
+        }
+        else if(numerical_method == NumericalMethod.Transpose)
+        {
+            UpdateErrorVector();
+            UpdateJacobian();
+            JT = J.Transpose();   
+            CalculateAlpha();
+            UpdateDeltaAnglesTR();
+            ApplyDeltaAngles();
+        }
+        else if(numerical_method == NumericalMethod.Pseudoinverse)
+        {
+            UpdateErrorVector();
+            UpdateJacobian();   
+            CalculateConugateTranspose();
+            UpdateDeltaAnglesPS();
+            ApplyDeltaAngles();
+        }
+        else
+        {
+            UpdateErrorVector();
+            UpdateJacobian();
+            JT = J.Transpose();  
+            UpdateDeltaAnglesDLS();
+            ApplyDeltaAngles();
         }
     }
 
@@ -123,9 +185,8 @@ public class NumericalMethods : MonoBehaviour
     {
         foreach(RevoluteJoint joint_rj in joint_rjs)
         {
-            GameObject joint_obj = joint_rj.gameObject;
-            Vector3 joint_effector_v = (ee_objs[0].transform.position - joint_obj.transform.position).normalized;
-            Vector3 joint_target_v = (target_objs[0].transform.position - joint_obj.transform.position).normalized;
+            Vector3 joint_effector_v = ee_obj.transform.position - joint_rj.transform.position;
+            Vector3 joint_target_v = target_obj.transform.position - joint_rj.transform.position;
 
             float z_angle = Vector3.SignedAngle(joint_effector_v, joint_target_v, joint_rj.localZAxis);
             joint_rj.AddAngle(z_angle);
@@ -133,27 +194,21 @@ public class NumericalMethods : MonoBehaviour
     }
 
     /// <summary>
-    /// Updates the vectors for error (i) = target position (i) - end effector position (i).
+    /// Updates the vectors for error = target position - end effector position.
     /// </summary>
-    private void UpdateVectors()
+    private void UpdateErrorVector()
     {
-        int c = 0;
-        for(int ee_i = 0; ee_i < ee_objs.Count; ee_i++)
-        {
-            s[c] = ee_objs[ee_i].transform.position.x;
-            s[c + 1] = ee_objs[ee_i].transform.position.y;
-            s[c + 2] = ee_objs[ee_i].transform.position.z;
+        e[0] = target_obj.transform.position.x - ee_obj.transform.position.x;
+        e[1] = target_obj.transform.position.y- ee_obj.transform.position.y;
+        e[2] = target_obj.transform.position.z - ee_obj.transform.position.z;
 
-            t[c] = target_objs[ee_i].transform.position.x;
-            t[c + 1] = target_objs[ee_i].transform.position.y;
-            t[c + 2] = target_objs[ee_i].transform.position.z;
+        Vector3 debug_e = new Vector3(
+            e[0], 
+            e[1], 
+            e[2]
+        );
 
-            e[c] = t[c] - s[c];
-            e[c + 1] = t[c + 1] - s[c + 1];
-            e[c + 2] = t[c + 2]- s[c + 2];
-
-            c += 3;
-        }
+        Debug.DrawRay(ee_obj.transform.position, debug_e, Color.red);
     }
 
     /// <summary>
@@ -165,19 +220,45 @@ public class NumericalMethods : MonoBehaviour
     /// <returns></returns>
     private void UpdateJacobian()
     {
-        for(int r = 0; r < J.RowCount; r += 3) // Per-vector
+        Vector3 ee_pos = ee_obj.transform.position;
+        for(int c = 0; c < J.ColumnCount; c++) // Number of joints
         {
-            for(int c = 0; c < J.ColumnCount; c++) // Per-angle
+            Vector3 joint_pos = joint_objs[c].transform.position;
+            Vector3 unit_joint_axis = joint_rjs[c].transform.forward;
+
+            Vector3 result = Vector3.Cross(unit_joint_axis, ee_pos - joint_pos);
+
+            J[0, c] = result.x;
+            J[1, c] = result.y;
+            J[2, c] = result.z;
+            
+            if(debug_mode)
             {
-                Vector3 ee_pos = ee_objs[r / 3].transform.position;
-                Vector3 joint_pos = joint_objs[c].transform.position;
-                Vector3 unit_joint_axis = joint_rjs[c].transform.forward;
+                if(c - 1 >= 0)
+                    Debug.DrawRay(joint_objs[c - 1].transform.position, result);
+                else
+                    Debug.DrawRay(ee_obj.transform.position, result);
+            }
+        }
 
-                Vector3 result = Vector3.Cross(unit_joint_axis, ee_pos - joint_pos);
+        if(debug_mode && debug_inverse)
+            DebugInverse();
+    }
 
-                J[r, c] = result.x;
-                J[r + 1, c] = result.y;
-                J[r + 2, c] = result.z;
+    private void DebugInverse()
+    {
+        Matrix<float> Jsub = J.SubMatrix(0, 2, 0, 2);
+        Matrix<float> Jinv = Jsub.Inverse();
+        for(int c = 0; c < Jinv.RowCount; c++) // Number of joints
+        {
+            Vector2 result = new Vector2(Jinv.Row(c).At(0), Jinv.Row(c).At(1));
+
+            if(debug_mode)
+            {
+                if(c - 1 >= 0)
+                    Debug.DrawRay(joint_objs[c - 1].transform.position, result, Color.blueViolet);
+                else
+                    Debug.DrawRay(ee_obj.transform.position, result, Color.blueViolet);
             }
         }
     }
@@ -187,7 +268,7 @@ public class NumericalMethods : MonoBehaviour
     /// </summary>
     private void CalculateAlpha()
     {
-        Vector<float> JJTe = J * J.Transpose() * e;
+        Vector<float> JJTe = J * (JT * e);
         float numerator = e.DotProduct(JJTe);
         float denominator = JJTe.DotProduct(JJTe);
 
@@ -216,7 +297,7 @@ public class NumericalMethods : MonoBehaviour
     {
         if(!J.Determinant().AlmostEqual(0))
         {
-            da = alpha_in * J.Inverse() * e;
+            da = alpha_in * (J.Inverse() * e);
         }
         else
         {
@@ -229,7 +310,7 @@ public class NumericalMethods : MonoBehaviour
     // =============================================================================
     private void UpdateDeltaAnglesTR()
     {
-        da = alpha_tr * J.Transpose() * e;
+        da = alpha_tr * (JT * e);
     }
 
     // =============================================================================
@@ -241,7 +322,7 @@ public class NumericalMethods : MonoBehaviour
     }
     private void UpdateDeltaAnglesPS()
     {
-        da = alpha_ps * JPS * e;
+        da = alpha_ps * (JPS * e);
     }
 
     // =============================================================================
@@ -250,7 +331,6 @@ public class NumericalMethods : MonoBehaviour
 
     private void UpdateDeltaAnglesDLS()
     {
-        Matrix<float> JT = J.Transpose(); 
         Matrix<float> A = J * JT + Mathf.Pow(lambda, 2) * I;
         Vector<float> x = A.Solve(e);
         da = JT * x;
